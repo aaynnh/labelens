@@ -1,0 +1,15 @@
+[server]
+# The file watcher crawls every module of the transformers library and spams
+# torchvision errors; we do not need hot-reload, so turn it off.
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+# The six palette colours, nothing else
+base = "light"
+primaryColor = "#2ec1b1"
+backgroundColor = "#f3f4f9"
+secondaryBackgroundColor = "#cfd8dd"
+textColor = "#2a3745"
