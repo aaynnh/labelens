@@ -509,8 +509,9 @@ except Exception as e:
         "Run <code>python3 ingest.py</code>, then restart the app.</div>")
     st.stop()
 if not config.LLM_API_KEY:
-    bot("<div class='err'><b>No API key found.</b><br>Add <code>GEMINI_API_KEY=...</code> to the <code>.env</code> file, "
-        "then restart the app.</div>")
+    bot("<div class='err'><b>No API key found.</b><br>On your computer: add <code>GEMINI_API_KEY=...</code> to the "
+        "<code>.env</code> file and restart. On Streamlit Cloud: Manage app → Settings → Secrets → "
+        "<code>GEMINI_API_KEY = \"your-key\"</code> → Save.</div>")
     st.stop()
 
 chat = st.session_state.chats[st.session_state.cur]

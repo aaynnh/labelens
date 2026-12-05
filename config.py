@@ -8,6 +8,16 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# On Streamlit Community Cloud the keys live in the app's Secrets box, not a .env file.
+# Copy any top-level secrets into the environment so the code below finds them either way.
+try:
+    import streamlit as _st
+    for _k, _v in dict(_st.secrets).items():
+        if isinstance(_v, (str, int, float)) and not os.getenv(_k):
+            os.environ[_k] = str(_v)
+except Exception:          # no secrets.toml locally, or not running under Streamlit
+    pass
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(HERE, "data", "labels.jsonl")
 INDEX_DIR = os.path.join(HERE, "index")            # Chroma DB + chunk file live here
