@@ -287,6 +287,15 @@ def render_turn(chat, i, turn, latest):
         msg = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(res["answer"]))
         bot(win("error.exe", f'<div class="stop"></div><div><b class="h">{head}</b><div>{msg}</div>'
                 f'<div class="why">{why.format(s=res.get("best_score", 0) or 0)}</div><span class="okbtn">[ OK ]</span></div>', err=True))
+        ext = res.get("beyond")
+        if ext:
+            live = ext["source"] == "live_fda"
+            title = (f"live_fda.exe ▸ {html.escape(ext.get('drug', ''))}" if live else "web_search.exe ▸ outside our dataset")
+            badge = ('<span class="sticker">Live official FDA label · not in our 120 indexed labels</span>' if live else
+                     '<span class="sticker alt">Web answer · not from official labels · verify before use</span>')
+            links = "".join(f'<div class="src"><a href="{html.escape(l["url"])}" target="_blank" rel="noopener">'
+                            f'{n}. {html.escape(l["title"])}</a></div>' for n, l in enumerate(ext.get("links", []), 1))
+            bot(win(title, badge + answer_html(ext["answer"]) + (f'<div class="why" style="margin-top:8px">sources</div>{links}' if links else "")))
     else:
         bot(win("crash.exe", f'<div class="stop"></div><div><b class="h">Something broke, not you.</b>'
                 f'<div>{html.escape(res["answer"])}</div></div>', err=True))
@@ -477,6 +486,11 @@ with top_l:
                 mmr_lambda=st.slider("MMR λ (1 = relevance only)", 0.0, 1.0, s.mmr_lambda, 0.05),
                 min_relevance=st.slider("Refusal threshold", 0.0, 1.0, s.min_relevance, 0.05),
             )
+        st.markdown("**Beyond our labels**")
+        beyond_on = st.toggle("After a refusal, also search the live FDA database and the web",
+                              value=True, key="beyond_on",
+                              help="The refusal is always shown first. Anything found outside our 120 indexed "
+                                   "labels appears in a separate, labelled window.")
         st.caption(f"LLM {config.LLM_MODEL} · embeddings {config.EMBED_MODEL}")
 
 # --------------------------------------------------------------------------- voice input
@@ -557,6 +571,15 @@ else:
         except Exception as e:
             res = {"status": "error", "answer": str(e), "sources": []}
         res["total"] = round(time.time() - t0, 1)
+        if res.get("status") == "declined" and st.session_state.get("beyond_on", True) and res.get("reason") in agent.BEYOND_REASONS:
+            with slot.container():
+                bot(win("labelens.exe ▸ not in our labels, searching further…", '<span class="typing"><i></i><i></i><i></i></span>', live=True))
+            try:
+                ext = agent.beyond(q_search, res, engine.chat)
+            except Exception:
+                ext = None
+            if ext:
+                res["beyond"] = ext
         if res["status"] == "answered":                      # type the answer out, then settle
             words = res["answer"].split(" ")
             shown = ""

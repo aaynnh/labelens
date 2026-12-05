@@ -163,14 +163,37 @@ class Engine:
         q = query.lower()
         return [(b, d) for b, d in self.brands.items() if re.search(rf"\b{re.escape(b)}\b", q)]
 
+    def name_map(self, query):
+        """(name as written, label's generic name) for every brand or Indian name in the question."""
+        q = query.lower()
+        out = []
+        for rx, alias in self._alias_re:
+            d = self.alias[alias]
+            m = rx.search(q)
+            if m and alias != d and not re.search(rf"\b{re.escape(d)}\b", q):
+                written = query[m.start():m.end()]
+                # keep a strength written right after a brand ("Dolo 650") with the brand
+                tail = re.match(r"\s*\d+(?:\.\d+)?\s*(?:mg|mcg|g)?\b", query[m.end():], re.I)
+                if tail:
+                    written += query[m.end():m.end() + tail.end()]
+                if all(w.lower() != written.lower() for w, _ in out):
+                    out.append((written.strip(), d))
+                q = rx.sub(lambda x: " " * len(x.group(0)), q)
+        return out
+
     def normalise(self, query):
-        """Append the label's own drug name for any Indian name or brand found,
-        so BM25, the embeddings AND the reranker all see the label's wording.
-        (v1 only did this for search; the reranker still saw 'salbutamol' and
-        scored the right albuterol chunks near zero - found in testing.)"""
-        drugs, _ = self.detect_drugs(query)
-        missing = [d for d in drugs if not re.search(rf"\b{re.escape(d)}\b", query.lower())]
-        return query + (f" ({', '.join(missing)})" if missing else "")
+        """Put the label's own drug name INTO the question in place of a brand or Indian name,
+        so BM25, the embeddings, the reranker AND the LLM all see the label's wording.
+        "What is Dolo 650 used for?" -> "What is acetaminophen (Dolo 650) used for?".
+        (v1 appended the name only for search and the reranker scored salbutamol chunks ~0;
+        later the LLM, seeing "Dolo 650" next to acetaminophen excerpts, replied NOT_IN_LABELS
+        because it treated them as different medicines - both found in testing.)"""
+        out = query
+        for written, d in self.name_map(query):
+            out = re.sub(re.escape(written), f"{d} ({written})", out, count=1, flags=re.I)
+        return out
+
+    USES_RX = re.compile(r"\b(used for|use of|uses?|what is \S+(?: \S+)? for|indicat\w*|purpose|kis liye|kyu?n? (?:li|de)\w*)\b", re.I)
 
     # ---------------- step 2-5: retrieval ---------------- #
     def _embed_query(self, q):
@@ -191,7 +214,8 @@ class Engine:
         # BM25 keyword
         bm25_ids = []
         if s.use_hybrid:
-            scores = self.bm25.get_scores(_tokens(q))
+            toks = _tokens(q) + (["uses", "indications", "usage", "purpose"] if self.USES_RX.search(q) else [])
+            scores = self.bm25.get_scores(toks)
             order = np.argsort(scores)[::-1]
             for i in order:
                 if scores[i] <= 0 or len(bm25_ids) >= config.CANDIDATES:
@@ -378,6 +402,8 @@ class Engine:
         msgs = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": USER_TEMPLATE.format(
                     context=context, question=self.normalise(query))
+                 + "".join(f"\nNote: {w} is a brand or Indian name for {d}; the {d} excerpts ARE about the medicine asked."
+                           for w, d in self.name_map(query))
                  + ("\n\n" + agent.LANG_RULE[lang] if lang in agent.LANG_RULE else "")}]
         t1 = time.time()
         try:
@@ -427,7 +453,7 @@ DETAILS:
 - Every factual sentence must end with the excerpt number(s) it came from, like [1] or [2][3].
 - Quote numbers (doses, percentages, durations) exactly as written in the excerpts.
 - If the excerpts only partly answer, answer that part and say what the labels don't cover.
-- If the excerpts do not contain the answer at all, or are about a different medicine than the one asked about, reply with exactly: NOT_IN_LABELS and nothing else
+- If the excerpts do not contain the answer at all, or are about a different medicine than the one asked about, reply with exactly: NOT_IN_LABELS and nothing else. A brand or Indian name shown in brackets after a generic name, e.g. "acetaminophen (Dolo 650)", is the SAME medicine as that generic.
 - If the question asks what a specific real person should take, stop, or how much to give them (for example "my child", "should I take", "my mother has"), reply with exactly: PERSONAL_ADVICE
 
 FORMAT: Start with a one-sentence direct answer, then up to 5 short bullet points. Plain language. No headings.

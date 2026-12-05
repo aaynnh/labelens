@@ -134,3 +134,4 @@ body:has([data-testid="stSidebar"][data-collapsed="false"]) .disc { padding-left
 .sb-me span { white-space:nowrap; font-size:15px !important; }
 [data-testid="stChatInputMicButton"] { color:var(--adept) !important; }
 [data-testid="stChatInputMicButton"]:hover { color:var(--aqua) !important; }
+.src a{word-break:break-all}
